@@ -1,0 +1,153 @@
+# =============================================================================
+# Wildfire UAV Vision - Centralized Tactical Mission Configuration
+# =============================================================================
+
+models:
+  fire_seg:
+    weights: "models/trained/fire_seg_v1.pt"
+    conf: 0.35
+    smoke_conf: 0.45
+    smoke_veto_conf: 0.15
+    detect_smoke: false
+    iou: 0.45
+    imgsz: 640
+    retina_masks: true
+    half: true
+    class_names:
+      0: "fire"
+      1: "smoke"
+
+  living:
+    weights: "models/pretrained/yolo11s.pt"
+    conf: 0.50
+    group_conf_thresholds:
+      person: 0.52
+      animal: 0.55
+      vehicle: 0.45
+    stride: 5
+    use_sahi: true
+    slice_height: 512
+    slice_width: 512
+    overlap_height_ratio: 0.15
+    overlap_width_ratio: 0.15
+    half: true
+    danger_zone_dilation_px: 45
+    min_box_side_px: 10
+    max_box_area_ratio:
+      person: 0.035
+      animal: 0.035
+      vehicle: 0.080
+    max_box_dim_ratio:
+      person: 0.22
+      animal: 0.22
+      vehicle: 0.32
+    max_sky_overlap_ratio: 0.30
+    max_smoke_overlap_ratio: 0.45
+    max_fire_overlap_ratio: 0.45
+    min_confirm_hits: 2
+    target_classes:
+      person: [0]
+      animal: [14, 15, 16, 17, 18, 19, 21]
+      vehicle: [2, 3, 7]
+
+  terrain:
+    model_id: "nvidia/segformer-b0-finetuned-ade-512-512"
+    stride: 10
+    half: true
+    enabled: true
+    input_size: 512
+    temporal_ema_alpha: 0.45
+    water:
+      min_prob: 0.60
+      min_argmax_support: 0.45
+      min_area_ratio: 0.007
+      min_area_px: 450
+      max_smoke_overlap: 0.14
+      min_saturation: 50.0
+      min_vivid_saturation: 66.0
+      min_value: 58.0
+      min_texture_laplacian: 4.0
+      enable_optical_rescue: true
+      optical_min_b_minus_r: 50.0
+      optical_min_saturation: 100.0
+      temporal_confirm_threshold: 0.45
+
+analysis:
+  view_gating:
+    nadir_only_tactical: true
+    max_sky_pct: 5.0
+    max_top_sky_pct: 15.0
+    max_indoor_pct: 25.0
+    min_pitch_nadir_deg: -55.0
+    confirm_frames: 4
+
+  spread_risk:
+    proxy_max_dim: 320
+    min_fire_area_px: 35
+    fuel_green_weight: 1.35
+    fuel_dry_weight: 0.55
+    burned_charcoal_weight: 1.35
+    burned_ash_weight: 0.85
+    ema_alpha: 0.08
+    max_turn_deg_per_frame: 2.0
+    deadband_deg: 5.0
+    compass_hysteresis_deg: 12.0
+    risk_reach_scale: 2.15
+    min_risk_reach_px: 65
+    max_risk_reach_px: 175
+    risk_lateral_spread_deg: 26.0
+
+  hlz:
+    fire_buffer_px: 45
+    min_hlz_radius_px: 24
+    danger_clearance_ratio: 0.50
+    caution_clearance_ratio: 1.50
+    lock_ema_alpha: 0.18
+    switch_improvement_ratio: 1.22
+    switch_confirm_frames: 6
+    hold_frames: 6
+
+mapping:
+  tactical_map_width: 640
+  tactical_map_height: 520
+  world_map_size: 520
+  world_map_range_m: 320.0
+  enable_mosaic: true
+  mosaic_canvas_size: 768
+  mosaic_output_width: 640
+  mosaic_output_height: 520
+  ego_motion:
+    orb_features: 450
+    min_homography_matches: 12
+    ransac_reproj_threshold: 4.0
+    scene_cut_hist_threshold: 0.58
+
+georeferencing:
+  # Default simulated UAV location: Mugla / Marmaris forest region, Turkey
+  default_lat: 37.183300
+  default_lon: 28.366700
+  default_alt_m: 120.0
+  default_yaw_deg: 0.0
+  default_pitch_deg: -90.0
+  default_roll_deg: 0.0
+  auto_horizon_pitch: true
+  fov_h_deg: 78.0
+  fov_v_deg: 48.0
+  simulated_speed_m_s: 3.5
+
+pipeline:
+  device: "auto"
+  max_proc_width: 960
+  output_dir: "runs/missions"
+  default_video_dir: "test_videos"
+  hud_alpha: 0.38
+
+benchmark:
+  onnx_path: "models/trained/fire_seg_v1.onnx"
+  opset: 17
+  simplify: true
+  half: true
+  imgsz: 640
+  warmup_iters: 10
+  benchmark_iters: 50
+  results_path: "runs/benchmarks/benchmark_results.json"

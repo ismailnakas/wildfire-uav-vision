@@ -1,0 +1,42 @@
+# Python & Caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.cache/
+.venv/
+venv/
+env/
+*.egg-info/
+dist/
+build/
+
+# Datasets & Pretrained Base Weights
+data/
+models/pretrained/
+models/trained/*.onnx
+*.pt
+!models/trained/fire_seg_v1.pt
+
+# Mission Outputs, Raw Videos & Scratch Artifacts
+runs/
+test_videos/*.mp4
+test_videos/*.m4a
+test_videos/*.avi
+test_videos/*.mov
+test_videos/*.mkv
+test_videos/*.webm
+*.mp4
+*.avi
+*.mkv
+*.mov
+
+# Keep Documentation & Showcase Media Tracked
+!assets/
+!assets/*
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

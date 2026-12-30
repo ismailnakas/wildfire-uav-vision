@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wildfire-uav-vision"
+version = "1.0.0"
+description = "Defense-grade UAV Wildfire Perception & Tactical Decision Support Suite (YOLO11s-seg, Burned-to-Fuel Dipole Spread & Forward Risk Zone, Nadir-Gated HLZ, SegFormer Hybrid Water Detection, Cartographic GIS GCS)"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [
+    { name = "İsmail Nakaş" }
+]
+keywords = [
+    "uav",
+    "wildfire-detection",
+    "computer-vision",
+    "defense-tech",
+    "yolo11",
+    "sahi",
+    "segformer",
+    "tactical-mapping",
+    "onnx",
+    "streamlit",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra"

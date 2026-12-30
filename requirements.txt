@@ -1,0 +1,26 @@
+# Core Deep Learning & Vision
+torch>=2.5.0
+ultralytics>=8.3.0
+opencv-python>=4.10.0
+numpy>=1.26.0
+scipy>=1.13.0
+Pillow>=10.0.0
+PyYAML>=6.0.0
+
+# Sliced Small-Target Detection & Semantic Terrain Segmentation
+sahi>=0.11.18
+transformers>=4.45.0
+timm>=1.0.0
+
+# Ground Control Station (GCS) UI & GIS Visualization
+streamlit>=1.38.0
+pydeck>=0.9.0
+pandas>=2.2.0
+
+# ONNX Deployment & Acceleration
+onnx>=1.16.0
+onnxruntime-gpu>=1.19.0
+onnxslim>=0.1.35
+
+# Automated Testing
+pytest>=8.3.0

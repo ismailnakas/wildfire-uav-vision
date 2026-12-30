@@ -1,0 +1,43 @@
+name: Wildfire-UAV Tactical Vision CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  unit-and-smoke-tests:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12"]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install OpenCV system runtime libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgl1 libglib2.0-0 ffmpeg
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: "pip"
+
+      - name: Install CPU PyTorch and tactical vision dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          pip install ultralytics sahi transformers timm opencv-python-headless numpy scipy Pillow PyYAML pytest
+
+      - name: Verify Python syntax across entire codebase
+        run: |
+          python -m py_compile src/*.py src/detection/*.py src/analysis/*.py src/mapping/*.py src/pipeline/*.py src/training/*.py src/ui/*.py scripts/*.py tests/*.py
+
+      - name: Run unit & end-to-end synthetic smoke test suite
+        run: |
+          pytest -v tests/test_pipeline_smoke.py
