@@ -137,13 +137,48 @@ georeferencing:
 
 pipeline:
   device: "auto"
+  default_profile: "gcs_workstation"
   max_proc_width: 960
   output_dir: "runs/missions"
   default_video_dir: "test_videos"
   hud_alpha: 0.38
 
+hardware_profiles:
+  edge_nano:
+    label_tr: "Jetson Nano 4GB (416px · Sifir-VRAM Spektral Arazi)"
+    fire_imgsz: 416
+    max_proc_width: 640
+    enable_living: false
+    use_sahi: false
+    living_stride: 8
+    terrain_mode: "spectral_zero_vram"
+    terrain_stride: 6
+    enable_mosaic: false
+  orin_nx:
+    label_tr: "Jetson Orin Nano/NX (512px · Tek Gecis FP16)"
+    fire_imgsz: 512
+    max_proc_width: 800
+    enable_living: true
+    use_sahi: false
+    living_stride: 6
+    terrain_mode: "segformer"
+    terrain_stride: 12
+    enable_mosaic: true
+  gcs_workstation:
+    label_tr: "Tam Yer Kontrol Istasyonu (640px · SAHI + SegFormer)"
+    fire_imgsz: 640
+    max_proc_width: 960
+    enable_living: true
+    use_sahi: true
+    living_stride: 5
+    terrain_mode: "segformer"
+    terrain_stride: 10
+    enable_mosaic: true
+
 benchmark:
   onnx_path: "models/trained/fire_seg_v1.onnx"
+  nano_onnx_path: "models/trained/fire_seg_v1_nano416.onnx"
+  nano_imgsz: 416
   opset: 17
   simplify: true
   half: true

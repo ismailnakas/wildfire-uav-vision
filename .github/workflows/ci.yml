@@ -28,16 +28,16 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: "pip"
 
-      - name: Install CPU PyTorch and tactical vision dependencies
+      - name: Install CPU PyTorch, ONNX Runtime, and tactical vision dependencies
         run: |
           python -m pip install --upgrade pip
           pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
-          pip install ultralytics sahi transformers timm opencv-python-headless numpy scipy Pillow PyYAML pytest
+          pip install ultralytics sahi transformers timm onnxruntime opencv-python-headless numpy scipy Pillow PyYAML pytest
 
-      - name: Verify Python syntax across entire codebase
+      - name: Verify Python syntax across entire codebase (including Jetson Edge suite)
         run: |
-          python -m py_compile src/*.py src/detection/*.py src/analysis/*.py src/mapping/*.py src/pipeline/*.py src/training/*.py src/ui/*.py scripts/*.py tests/*.py
+          python -m py_compile src/*.py src/detection/*.py src/analysis/*.py src/mapping/*.py src/pipeline/*.py src/training/*.py src/ui/*.py deploy/jetson/*.py scripts/*.py tests/*.py
 
-      - name: Run unit & end-to-end synthetic smoke test suite
+      - name: Run unit, Zero-PyTorch Jetson Edge & E2E smoke test suite
         run: |
-          pytest -v tests/test_pipeline_smoke.py
+          pytest -v

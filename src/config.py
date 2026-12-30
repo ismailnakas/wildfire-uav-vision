@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+import copy
 import os
 from pathlib import Path
 from typing import Any
 
-import torch
 import yaml
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -45,13 +45,20 @@ def resolve_project_path(path_like: str | Path) -> Path:
 
 
 def resolve_device(device_spec: str | int = "auto") -> str:
-    """Resolve compute device string ('cuda:0' or 'cpu')."""
+    """Resolve compute device string ('cuda:0' or 'cpu') with lazy torch import for zero-PyTorch edge compatibility."""
+    try:
+        import torch
+
+        cuda_ok = bool(torch.cuda.is_available())
+    except ImportError:
+        cuda_ok = False
+
     if isinstance(device_spec, int):
-        return f"cuda:{device_spec}" if torch.cuda.is_available() else "cpu"
+        return f"cuda:{device_spec}" if cuda_ok else "cpu"
     spec = str(device_spec).lower().strip()
     if spec == "auto":
-        return "cuda:0" if torch.cuda.is_available() else "cpu"
-    if spec.startswith("cuda") and not torch.cuda.is_available():
+        return "cuda:0" if cuda_ok else "cpu"
+    if spec.startswith("cuda") and not cuda_ok:
         return "cpu"
     return spec
 
@@ -66,6 +73,42 @@ def load_mission_config(config_path: str | Path | None = None) -> dict[str, Any]
     if not isinstance(data, dict):
         raise ValueError(f"Invalid YAML configuration in {path}")
     return data
+
+
+def apply_hardware_profile(config: dict[str, Any], profile_name: str | None) -> dict[str, Any]:
+    """Return a deep-copied mission configuration tuned for the specified hardware profile."""
+    cfg = copy.deepcopy(config)
+    if not profile_name:
+        return cfg
+    profiles = cfg.get("hardware_profiles", {})
+    if profile_name not in profiles:
+        valid = ", ".join(sorted(profiles.keys()))
+        raise ValueError(f"Unknown hardware profile '{profile_name}'. Available profiles: {valid}")
+
+    p = profiles[profile_name]
+    cfg.setdefault("pipeline", {})["active_profile"] = profile_name
+    if "max_proc_width" in p:
+        cfg["pipeline"]["max_proc_width"] = int(p["max_proc_width"])
+    if "fire_imgsz" in p:
+        cfg.setdefault("models", {}).setdefault("fire_seg", {})["imgsz"] = int(p["fire_imgsz"])
+    if "use_sahi" in p:
+        cfg.setdefault("models", {}).setdefault("living", {})["use_sahi"] = bool(p["use_sahi"])
+    if "living_stride" in p:
+        cfg.setdefault("models", {}).setdefault("living", {})["stride"] = int(p["living_stride"])
+    if "enable_living" in p:
+        cfg.setdefault("models", {}).setdefault("living", {})["enabled"] = bool(p["enable_living"])
+
+    terrain_mode = str(p.get("terrain_mode", "segformer"))
+    tcfg = cfg.setdefault("models", {}).setdefault("terrain", {})
+    tcfg["mode"] = terrain_mode
+    if terrain_mode == "spectral_zero_vram":
+        tcfg["enabled"] = False
+    elif "terrain_stride" in p:
+        tcfg["stride"] = int(p["terrain_stride"])
+
+    if "enable_mosaic" in p:
+        cfg.setdefault("mapping", {})["enable_mosaic"] = bool(p["enable_mosaic"])
+    return cfg
 
 
 def get_yolo_fp16_kwargs(use_half: bool) -> dict[str, Any]:

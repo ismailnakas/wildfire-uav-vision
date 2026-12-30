@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 import math
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import cv2
 import numpy as np
 
 from src.analysis.hlz_analyzer import HLZResult
 from src.analysis.spread_risk_analyzer import SpreadRiskResult, ViewModeResult
-from src.detection.living_detector import LivingDetection
-from src.detection.terrain_segmenter import TerrainMasks, WaterSource
 from src.mapping.georeferencing import GeoReferencer, UAVTelemetry
+
+if TYPE_CHECKING:
+    from src.detection.living_detector import LivingDetection
+    from src.detection.terrain_segmenter import TerrainMasks, WaterSource
 
 
 def to_ascii_tr(text: str) -> str:

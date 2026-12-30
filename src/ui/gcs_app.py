@@ -545,7 +545,7 @@ def main() -> None:
                     Yangın Segmentasyonu · Yanmış→Yanmamış Fiziksel Yayılım & Riskli Bölge · Dikey Görüş Kilitli Güvenli Bölge (HLZ) · Doğrulanmış Su İkmali · Kartografik Haritalama
                 </div>
             </div>
-            <div class="gcs-badge">CUDA FP16 · GERÇEK ZAMANLI</div>
+            <div class="gcs-badge">JETSON NANO / ORIN READY · &lt;500MB VRAM</div>
         </div>
         """,
         unsafe_allow_html=True,
@@ -586,6 +586,18 @@ def main() -> None:
             meta_cap.release()
 
     with st.sidebar.expander("🎯 Algılama & Dikey Kamera Modu", expanded=True):
+        profile_map = {
+            "Tam İstasyon — GCS (640px · SAHI + SegFormer)": "gcs_workstation",
+            "Jetson Orin Nano/NX (512px · Tek Geçiş FP16)": "orin_nx",
+            "Jetson Nano 4GB (416px · Sıfır-VRAM Spektral Arazi)": "edge_nano",
+        }
+        profile_label = st.selectbox(
+            "⚡ Donanım / Görev Profili",
+            list(profile_map.keys()),
+            index=0,
+            help="Jetson Nano 4GB profili SegFormer ve SAHI'yi devre dışı bırakıp 416px çıkarım ve sıfır-VRAM spektral arazi/su motorunu çalıştırır.",
+        )
+        selected_profile = profile_map[profile_label]
         nadir_only_mode = st.checkbox(
             "Sadece Dikey Görüntüde Yayılım & Güvenli Bölge",
             value=bool(cfg.get("analysis", {}).get("view_gating", {}).get("nadir_only_tactical", True)),
@@ -715,6 +727,7 @@ def main() -> None:
                             use_sahi_override=use_sahi,
                             enable_terrain_override=enable_terrain,
                             nadir_only_override=nadir_only_mode,
+                            profile_override=selected_profile,
                             alt_m_override=float(alt_m),
                             fire_buffer_px_override=int(fire_buffer_px),
                             max_proc_width_override=proc_max_width,

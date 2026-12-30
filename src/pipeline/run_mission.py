@@ -43,6 +43,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--source", type=str, default=None, help="Video yolu (bossa test_videos/ ilk video)")
     parser.add_argument("--config", type=str, default=None, help="mission_config.yaml yolu")
+    parser.add_argument(
+        "--profile",
+        type=str,
+        default=None,
+        choices=["edge_nano", "orin_nx", "gcs_workstation"],
+        help="Donanim profili: edge_nano (Jetson Nano 4GB), orin_nx (Jetson Orin), gcs_workstation (Tam GCS)",
+    )
     parser.add_argument("--max-frames", type=int, default=None, help="Islenecek maksimum kare sayisi")
     parser.add_argument("--conf", type=float, default=None, help="Yangin/duman guven esigi")
     parser.add_argument("--smoke", action="store_true", default=None, help="Duman tespitini ac")
@@ -78,6 +85,7 @@ def run_mission(args: argparse.Namespace) -> dict[str, Any]:
 
     engine = MissionEngine(
         config=config,
+        profile=args.profile,
         use_sahi=False if args.no_sahi else None,
         enable_terrain=False if args.no_terrain else None,
     )
@@ -93,7 +101,10 @@ def run_mission(args: argparse.Namespace) -> dict[str, Any]:
         video_out_path = out_dir / f"{video_path.stem}_{timestamp_tag}_tactical.mp4"
         json_out_path = out_dir / f"{video_path.stem}_{timestamp_tag}_report.json"
 
-    print(f"[GOREV BASLATILDI] Kaynak: {video_path.name} | FPS: {vid_fps:.1f} | Toplam Kare: {total_video_frames}")
+    print(
+        f"[GOREV BASLATILDI] Kaynak: {video_path.name} | Profil: {engine.profile} | "
+        f"FPS: {vid_fps:.1f} | Toplam Kare: {total_video_frames}"
+    )
     frame_records: list[dict[str, Any]] = []
     all_alerts: list[str] = []
     processed = 0

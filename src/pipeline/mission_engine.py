@@ -11,6 +11,7 @@ from typing import Any
 import cv2
 import numpy as np
 
+from deploy.jetson.jetson_trt_runtime import LightweightSpectralTerrain
 from src.analysis.hlz_analyzer import HLZAnalyzer, HLZResult
 from src.analysis.spread_risk_analyzer import (
     FireSpreadRiskAnalyzer,
@@ -18,10 +19,10 @@ from src.analysis.spread_risk_analyzer import (
     SpreadRiskResult,
     ViewModeResult,
 )
-from src.config import load_mission_config
+from src.config import apply_hardware_profile, load_mission_config
 from src.detection.fire_detector import FireDetectionResult, FireDetector
 from src.detection.living_detector import LivingDetection, LivingDetector
-from src.detection.terrain_segmenter import TerrainMasks, TerrainSegmenter
+from src.detection.terrain_segmenter import TerrainMasks, TerrainSegmenter, WaterSource
 from src.mapping.georeferencing import GeoReferencer, SimulatedTelemetryProvider, UAVTelemetry
 from src.mapping.tactical_map import (
     EgoMotionEstimator,
@@ -114,11 +115,14 @@ class MissionEngine:
         config: dict[str, Any] | None = None,
         config_path: str | Path | None = None,
         device: str | int | None = None,
+        profile: str | None = None,
         enable_terrain: bool | None = None,
         use_sahi: bool | None = None,
         enable_mosaic: bool | None = None,
     ) -> None:
-        self.config = config if config is not None else load_mission_config(config_path)
+        base_cfg = config if config is not None else load_mission_config(config_path)
+        self.profile = profile or base_cfg.get("pipeline", {}).get("active_profile") or "gcs_workstation"
+        self.config = apply_hardware_profile(base_cfg, profile) if profile else base_cfg
         self.hud_alpha = float(self.config.get("pipeline", {}).get("hud_alpha", 0.38))
         raw_max_w = self.config.get("pipeline", {}).get("max_proc_width", 960)
         self.max_proc_width: int | None = int(raw_max_w) if raw_max_w else None
@@ -130,9 +134,17 @@ class MissionEngine:
         if enable_mosaic is not None:
             self.config.setdefault("mapping", {})["enable_mosaic"] = bool(enable_mosaic)
 
+        self.enable_living = bool(self.config.get("models", {}).get("living", {}).get("enabled", True))
+        self.terrain_mode = str(self.config.get("models", {}).get("terrain", {}).get("mode", "segformer"))
+
         self.fire_detector = FireDetector.from_config(self.config, device=device)
-        self.living_detector = LivingDetector.from_config(self.config, device=device)
+        self.living_detector: LivingDetector | None = (
+            LivingDetector.from_config(self.config, device=device) if self.enable_living else None
+        )
         self.terrain_segmenter = TerrainSegmenter.from_config(self.config, device=device)
+        self.spectral_terrain = LightweightSpectralTerrain(
+            stride=int(self.config.get("models", {}).get("terrain", {}).get("stride", 6))
+        )
 
         self.view_classifier = NadirViewClassifier.from_config(self.config)
         self.spread_risk_analyzer = FireSpreadRiskAnalyzer.from_config(self.config)
@@ -161,8 +173,10 @@ class MissionEngine:
 
     def reset(self) -> None:
         """Reset stateful trackers, locks, and caches before processing a new video stream."""
-        self.living_detector.reset()
+        if self.living_detector is not None:
+            self.living_detector.reset()
         self.terrain_segmenter.reset()
+        self.spectral_terrain.reset()
         self.view_classifier.reset()
         self.spread_risk_analyzer.reset()
         self.hlz_analyzer.reset()
@@ -532,6 +546,7 @@ class MissionEngine:
         use_sahi_override: bool | None = None,
         enable_terrain_override: bool | None = None,
         nadir_only_override: bool | None = None,
+        profile_override: str | None = None,
         alt_m_override: float | None = None,
         fire_buffer_px_override: int | None = None,
         max_proc_width_override: int | None = None,
@@ -541,7 +556,16 @@ class MissionEngine:
         """Process one BGR video frame through perception, nadir-gated tactical physics, and cartographic mapping."""
         t0 = time.perf_counter()
 
+        active_prof = profile_override or self.profile
+        prof_cfg = self.config.get("hardware_profiles", {}).get(active_prof, {})
+        prof_imgsz: int | None = int(prof_cfg["fire_imgsz"]) if "fire_imgsz" in prof_cfg else None
+        prof_terrain_mode = str(prof_cfg.get("terrain_mode", self.terrain_mode))
+        prof_enable_living = bool(prof_cfg.get("enable_living", self.enable_living))
+        eff_use_sahi = bool(prof_cfg["use_sahi"]) if (use_sahi_override is None and "use_sahi" in prof_cfg) else use_sahi_override
+
         max_w = self.max_proc_width if max_proc_width_override is None else max_proc_width_override
+        if max_proc_width_override is None and "max_proc_width" in prof_cfg:
+            max_w = int(prof_cfg["max_proc_width"])
         if max_w is not None and max_w > 0 and frame_bgr.shape[1] > max_w:
             scale = max_w / float(frame_bgr.shape[1])
             new_h = max(64, int(round(frame_bgr.shape[0] * scale)))
@@ -549,7 +573,7 @@ class MissionEngine:
 
         frame_h, frame_w = frame_bgr.shape[:2]
 
-        # 1. Perception Layer (Fire + Terrain/Water)
+        # 1. Perception Layer (Fire + SegFormer or Zero-VRAM Spectral Terrain/Water)
         smoke_enabled = (
             self.fire_detector.detect_smoke if detect_smoke_override is None else bool(detect_smoke_override)
         )
@@ -557,13 +581,35 @@ class MissionEngine:
             frame_bgr,
             conf_override=conf_override,
             detect_smoke_override=smoke_enabled,
+            imgsz_override=prof_imgsz,
         )
-        terrain = self.terrain_segmenter.segment(
-            frame_bgr,
-            enabled=enable_terrain_override,
-            fire_mask=fire_res.fire_mask,
-            smoke_veto_mask=fire_res.raw_smoke_mask,
-        )
+        if prof_terrain_mode == "spectral_zero_vram" and enable_terrain_override is not False:
+            spec_t = self.spectral_terrain.segment(
+                frame_bgr,
+                fire_mask=fire_res.fire_mask,
+                smoke_veto_mask=fire_res.raw_smoke_mask,
+            )
+            terrain = TerrainMasks(
+                road_mask=spec_t.road_mask,
+                open_area_mask=spec_t.open_area_mask,
+                obstacle_mask=spec_t.obstacle_mask,
+                water_mask=spec_t.water_mask,
+                sky_mask=spec_t.sky_mask,
+                elevation_mask=spec_t.elevation_mask,
+                water_sources=[
+                    WaterSource(centroid_xy=ws.centroid_xy, area_px=ws.area_px, area_pct=ws.area_pct)
+                    for ws in spec_t.water_sources
+                ],
+                non_aerial_ratio=spec_t.non_aerial_ratio,
+                updated=spec_t.updated,
+            )
+        else:
+            terrain = self.terrain_segmenter.segment(
+                frame_bgr,
+                enabled=enable_terrain_override,
+                fire_mask=fire_res.fire_mask,
+                smoke_veto_mask=fire_res.raw_smoke_mask,
+            )
 
         # 2. Ego-Motion & Scene-Cut Detection (stabilizes spread rotation, nadir switching, and mosaic stitching)
         exclude = fire_res.fire_mask
@@ -631,16 +677,19 @@ class MissionEngine:
             gsd_m_per_px=gsd,
         )
 
-        living = self.living_detector.detect(
-            frame_bgr,
-            fire_mask=fire_res.fire_mask,
-            smoke_mask=fire_res.raw_smoke_mask,
-            sky_mask=terrain.sky_mask,
-            extra_danger_mask=spread_risk.risk_zone_mask if (view_mode.is_nadir and spread_risk.active) else None,
-            use_sahi=use_sahi_override,
-            conf_override=living_conf_override,
-            danger_zone_dilation_px=fire_buffer_px_override,
-        )
+        if prof_enable_living and self.living_detector is not None:
+            living = self.living_detector.detect(
+                frame_bgr,
+                fire_mask=fire_res.fire_mask,
+                smoke_mask=fire_res.raw_smoke_mask,
+                sky_mask=terrain.sky_mask,
+                extra_danger_mask=spread_risk.risk_zone_mask if (view_mode.is_nadir and spread_risk.active) else None,
+                use_sahi=eff_use_sahi,
+                conf_override=living_conf_override,
+                danger_zone_dilation_px=fire_buffer_px_override,
+            )
+        else:
+            living = []
 
         # 6. GPS Georeferencing of Critical Points, Forward Risk Sector, & Water Resupply Sources
         fire_gps = (

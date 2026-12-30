@@ -5,12 +5,13 @@
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![PyTorch CUDA](https://img.shields.io/badge/PyTorch-CUDA%20FP16-EE4C2C?logo=pytorch&logoColor=white)](https://pytorch.org/)
 [![Models](https://img.shields.io/badge/YOLO11s--seg-SAHI%20%2B%20SegFormer--B0-10B981)](https://github.com/ultralytics/ultralytics)
-[![GCS](https://img.shields.io/badge/GCS-Streamlit%20%2B%20Esri%20Satellite%20GIS-00C8FF)](https://streamlit.io/)
+[![Edge Ready](https://img.shields.io/badge/NVIDIA%20Jetson-Nano%204GB%20%7C%20Orin%20Zero--PyTorch%20TRT-76B900?logo=nvidia&logoColor=white)](#5-zero-pytorch-nvidia-jetson-nano-4-gb--orin-edge-deployment)
+[![VRAM](https://img.shields.io/badge/Active%20VRAM-102%20MB%20(Nano)%20%7C%20285%20MB%20(Full)-00C8FF)](#4-custom-model-performance--edge-benchmark)
 [![CI](https://github.com/ismailnakas/wildfire-uav-vision/actions/workflows/ci.yml/badge.svg)](https://github.com/ismailnakas/wildfire-uav-vision/actions/workflows/ci.yml)
-[![Tests](https://img.shields.io/badge/Pytest-10%2F10%20Passing-22C55E)](#8-automated-testing--verification)
+[![Tests](https://img.shields.io/badge/Pytest-15%2F15%20Passing-22C55E)](#8-automated-testing--verification)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-**Defense-grade airborne Electro-Optical (EO) wildfire intelligence & tactical decision-support pipeline engineered under a strict 8 GB VRAM onboard mission-computer budget — combining custom `YOLO11s-seg` flame segmentation, physically grounded Burned-Scar → Unburned-Fuel dipole spread vectors, forward hazard projection, nadir-gated Safe Zones (HLZ), hybrid smoke-vetoed water resupply detection, and multi-layer cartographic GIS mapping.**
+**Defense-grade airborne Electro-Optical (EO) wildfire intelligence & tactical decision-support suite scaling from 4 GB shared-memory NVIDIA Jetson Nano (`101.5 MB` active VRAM / Zero-PyTorch TensorRT-ONNX) up to full Ground Control Stations (`~285 MB` active VRAM) — combining custom `YOLO11s-seg` flame segmentation, Burned-Scar → Unburned-Fuel dipole spread physics, forward hazard projection, nadir-gated Safe Zones (HLZ), hybrid smoke-vetoed water detection, and cartographic GIS mapping.**
 
 <br/>
 
@@ -24,9 +25,9 @@
 
 ## 🇹🇷 Savunma Sanayii Mühendislik Özeti (Executive Summary — TR)
 
-Bu proje, **orman yangını keşif, gözetleme ve kriz yönetimi görevlerinde uçan İHA/SİHA platformları** için geliştirilmiş, **8 GB VRAM görev bilgisayarı bütçesiyle** gerçek zamanlı (~28–31 FPS, **< 460 MB tepe VRAM**) çalışan uçtan uca bir **Bilgisayarlı Görü ve Taktik Karar Destek** sistemidir.
+Bu proje, **orman yangını keşif, gözetleme ve kriz yönetimi görevlerinde uçan mini-İHA ve taktik İHA/SİHA platformları** için geliştirilmiş; **4 GB paylaşımlı bellekli NVIDIA Jetson Nano (`101.5 MB` aktif GPU belleği, Zero-PyTorch mod)** seviyesinden tam donanımlı Yer Kontrol İstasyonlarına (`~285–458 MB` aktif VRAM) kadar ölçeklenebilen uçtan uca bir **Bilgisayarlı Görü ve Taktik Karar Destek** sistemidir.
 
-Standart nesne/segmentasyon demolarından ayrışan **6 temel mühendislik katkısı**:
+Standart nesne/segmentasyon demolarından ayrışan **7 temel mühendislik katkısı**:
 
 1. **Fiziksel Temelli & Sarsıntısız Yangın Yayılım Göstergesi (`Burned-Scar → Unburned-Fuel Dipole`):** Klasik kareler arası ağırlık merkezi farkı veya optik akış yöntemleri alev titremesi ve İHA kamera salınımı nedeniyle sürekli yön değiştirir. Bu projede alev cephesini çevreleyen halkasal bölgede **yanmış/kararmış kül ve kömürleşmiş zemin (`charcoal & grey ash`)** ile **yanmamış canlı bitki örtüsü / kuru yakıt (`Excess Green canopy & dry brush`)** arasındaki spektral dipol kuvveti hesaplanır. `ORB + RANSAC` kamera dönüş telafisi, **5° açısal ölü bölge (`deadband`)**, **maksimum 2°/kare dönüş hızı sınırı** ve **12° pusula histerezisi** ile yayılım çubuğu yanmış alandan yanmamış yakıta doğru fiziksel olarak tutarlı ve sabit kilitlenir.
 2. **Yayılım Önü İleri Riskli Bölge Projeksiyonu (`Forward Risk Zone`):** Stabilize edilen yayılım birim vektörü boyunca aktif alev cephesi çok adımlı yönsel adveksiyonla ileri taşınarak yangının tehdit ettiği **Riskli Bölge (`RISKLI BOLGE`)** taralı uyarı katmanı olarak hem HUD hem haritalara işlenir. Bu sektör içindeki insan/hayvan/araçlar otomatik olarak risk altında etiketlenir ve güvenli iniş noktası (HLZ) bu bölgenin dışına yerleştirilir.
@@ -34,12 +35,13 @@ Standart nesne/segmentasyon demolarından ayrışan **6 temel mühendislik katk�
 4. **Duman Veto Destekli Hibrit Su İkmal Doğrulaması (`TerrainSegmenter`):** `SegFormer-B0 (ADE20K)` su olasılık haritaları; spektral mavi/camgöbeği doygunluk, yüzey dokusu (`Laplacian`) ve dahili düşük eşikli duman veto maskesiyle (`conf=0.15`) birleştirilerek yoğun gri/mavi duman bulutlarındaki yanlış su alarmları **%0.00** seviyesine indirilmiş; gerçek deniz, göl ve su rezervuarları metrekare (`m²`) ve yangına mesafe (`m`) bilgisiyle doğrulanmıştır.
 5. **SAHI Küçük Hedef Tespiti ve Havadan Yanlış Pozitif Filtresi (`LivingDetector`):** `YOLO11s + SAHI` dilimli çıkarımı; fiziksel kutu-alan sınırları, gökyüzü/duman/alev örtüşme reddi ve çok kareli zamansal doğrulama (`min_confirm_hits=2`) ile desteklenerek boş arazi/duman kaynaklı dev kutu halüsinasyonları giderilmiştir.
 6. **Çok Katmanlı Kartografik Haritalama & Uydu Destekli Yer Kontrol İstasyonu (`GCS`):** CLAHE + yönlü kabartma (*hillshade*) + topografik izohips dokulu **2D Kartografik Taktik Harita**, Pinhole ışın-düzlem kesişimli **ENU GPS Dünya Radarı**, siyah boşlukları otomatik kırpan **Homografi Ortofoto Mozaik** ve **Esri World Imagery uydu altlıklı** etkileşimli Streamlit GCS arayüzü tek çatı altında sunulmuştur.
+7. **Zero-PyTorch NVIDIA Jetson Nano (4 GB) & Orin Gömülü Uç Birim Paketi (`deploy/jetson/`):** 4 GB paylaşımlı RAM'e sahip Jetson Nano'da yalnızca `torch` ve `transformers` import etmenin tüketeceği ~1.4 GB RAM yükünü tamamen ortadan kaldıran; saf **TensorRT / ONNX Runtime + NumPy prototip maske çözücüsü + Sıfır-VRAM spektral arazi/su motoru** (`416×416` çözünürlükte **`32.9 → 13.9 GFLOPs`**, **%57.8 işlem kazancı**) ve katmanlı donanım profilleri (`edge_nano`, `orin_nx`, `gcs_workstation`) geliştirilmiştir.
 
 ---
 
 ## 1. System Architecture & Multi-Rate Execution Pipeline
 
-To run three deep neural networks concurrently alongside geometric mapping on an **8 GB VRAM** edge/laptop GPU without frame drops, `MissionEngine` schedules inference across decoupled temporal strides in **FP16** precision:
+To scale cleanly from **4 GB embedded flight computers (`edge_nano`)** to **multi-model Ground Control Stations (`gcs_workstation`)**, `MissionEngine` schedules inference across decoupled temporal strides in **FP16** precision while keeping peak active GPU tensor memory under **102 MB – 458 MB**:
 
 ```mermaid
 flowchart LR
@@ -120,35 +122,63 @@ Given UAV telemetry $(\text{lat}, \text{lon}, h_{\text{AGL}}, \psi, \theta, \phi
 * **Architecture:** `YOLO11s-seg` (`10.07M` parameters, `32.9 GFLOPs`, `imgsz=640`, `conf=0.35`, `retina_masks=True`)
 * **Validation Accuracy:** **Box mAP@50:** `0.749` · **Mask mAP@50:** `0.719`
 
-### VRAM Budget & Multi-Model Stride Schedule (NVIDIA RTX 4070 Laptop — 8 GB VRAM)
+### Tiered Hardware Profiles & Measured Active VRAM
 
-| Subsystem | Model / Method | Precision | Cadence | Measured Role |
-| :--- | :--- | :---: | :---: | :--- |
-| **Fire & Veto Smoke** | Custom `YOLO11s-seg` (`fire_seg_v1.pt`) | FP16 | `stride = 1` | Per-frame active flame mask + internal smoke veto |
-| **Spread, Risk & HLZ** | Spectral Dipole + Front Advection + $L_2$ DT | Vectorized CPU | `stride = 1` | `< 1.0 ms` stabilized spread vector, risk zone & safe zone |
-| **Small Living Targets** | `YOLO11s` + **SAHI** Sliced Inference | FP16 | `stride = 5` | High-altitude person, animal & vehicle danger detection |
-| **Terrain & Water** | `SegFormer-B0` (`ADE20K`) + Hybrid Water | FP16 | `stride = 10` | Road, clearing, ridge, horizon sky & verified water bodies |
-| **Full Pipeline Peak** | **All 3 Neural Models + 3 Map Renderers** | **FP16** | **28–31 FPS** | **~285 – 458 MB Peak VRAM (< 6% of 8 GB budget)** |
+| Hardware Profile | Target Platform | Input Grid / Compute | Terrain & Living Strategy | Measured Peak Active VRAM |
+| :--- | :--- | :---: | :--- | :---: |
+| **`edge_nano`** | **Jetson Nano (4 GB, Maxwell `sm_53`)** | `416×416` (`13.9 GFLOPs`, **-57.8%**) | Zero-VRAM Spectral Terrain/Water (`0 MB`), SAHI Off | **101.5 MB** (`0 MB` PyTorch in TRT/ONNX) |
+| **`orin_nx`** | **Jetson Orin Nano (8 GB) / Orin NX** | `512×512` (`21.1 GFLOPs`) | SegFormer-B0 (`stride=12`), Single-Pass Living (`stride=6`) | **~245 MB** |
+| **`gcs_workstation`** | **Ground Control Station / Laptop GPU** | `640×640` (`32.9 GFLOPs`) | SegFormer-B0 (`stride=10`) + YOLO11s **SAHI** (`stride=5`) | **283.5 – 458.0 MB** |
 
-### PyTorch vs. ONNX Runtime GPU Benchmark (`scripts/benchmark_export.py`)
-Measured on **NVIDIA GeForce RTX 4070 Laptop GPU** (`640×640`, `opset=17`, `simplify=True`, `half=True`, 10 warmup + 50 timed iterations):
+### PyTorch vs. Zero-PyTorch Edge ONNX Benchmark (`scripts/benchmark_export.py`)
+Measured on **NVIDIA GeForce RTX 4070 Laptop GPU** (`opset=17`, `simplify=True`, `FP16`, 10 warmup + 50 timed frames, **including full letterbox preprocessing, NumPy NMS, and `32×160×160` / `32×104×104` prototype mask decoding**):
 
-| Inference Backend | Execution Provider | Weight Size | Mean Latency | P95 Latency | Throughput |
+| Inference Backend / Profile | Execution Provider | Compute | Mean Latency | P95 Latency | Throughput |
 | :--- | :--- | :---: | :---: | :---: | :---: |
-| **PyTorch (`.pt`)** | `cuda:0 (FP16)` | 19.6 MB | **9.86 ms** | 10.70 ms | **101.4 FPS** |
-| **ONNX Runtime (`.onnx`)** | `CUDAExecutionProvider (FP16)` | 19.4 MB | **13.38 ms** | 14.09 ms | **74.8 FPS** |
+| **PyTorch (`.pt` `640×640`)** | `cuda:0 (FP16)` | `32.9 GFLOPs` | **10.91 ms** | 11.97 ms | **91.7 FPS** |
+| **Zero-PyTorch Edge (`640×640`)** | `ONNXRuntime CUDA (FP16)` | `32.9 GFLOPs` | **18.08 ms** | 18.98 ms | **55.3 FPS** |
+| **Jetson Nano Edge (`416×416`)** | `ONNXRuntime CUDA (FP16)` | **`13.9 GFLOPs`** | **11.32 ms** | 12.36 ms | **88.3 FPS** |
 
 ---
 
-## 5. Repository Structure
+## 5. Zero-PyTorch NVIDIA Jetson Nano (4 GB) & Orin Edge Deployment
+
+On a **4 GB shared-memory Jetson Nano**, Ubuntu/JetPack reserves ~1.1 GB RAM, and importing desktop `torch` + `transformers` alone consumes ~1.4 GB before loading any model. The **`deploy/jetson/`** package eliminates `torch`, `ultralytics`, `transformers`, and `sahi` completely at runtime (`'torch' in sys.modules == False`):
+
+* **`deploy/jetson/jetson_trt_runtime.py`:** Native **TensorRT 8/10 (`.engine`)** & **ONNX Runtime (`.onnx`)** runner with pure vectorized NumPy YOLO11-seg prototype mask decoding, bounding-box prototype cropping, `LightweightSpectralTerrain` (`< 1.2 ms`, `0 MB VRAM`), and full Nadir-gated Burned → Unburned spread, Forward Risk Zone, and Safe Zone (HLZ) analytics.
+* **`deploy/jetson/build_trt_engine.sh`:** Auto-detects Jetson Nano (`sm_53` Maxwell → `416×416` FP16, `512 MB` workspace) vs. Jetson Orin (`sm_87` Ampere → `640×640` FP16/INT8, `2048 MB` workspace), locks `nvpmodel -m 0` + `jetson_clocks`, and builds `.engine` plans via `trtexec`.
+* **`deploy/jetson/trt_calibrator.py`:** `IInt8EntropyCalibrator2` calibration cache generator for Jetson Xavier / Orin Tensor Cores & DLA.
+
+```bash
+# 1. Export both 416x416 (Jetson Nano) and 640x640 (Orin) FP16 ONNX graphs
+python scripts/benchmark_export.py
+
+# 2. Run standalone Zero-PyTorch Edge Mission Pipeline (torch NOT loaded in memory)
+python deploy/jetson/jetson_trt_runtime.py \
+    --model models/trained/fire_seg_v1_nano416.onnx \
+    --source path/to/uav_fire.mp4
+
+# 3. Or run main CLI / GCS under the Jetson Nano 4GB profile (101.5 MB peak VRAM)
+python src/pipeline/run_mission.py --profile edge_nano --max-frames 60 --save
+```
+
+---
+
+## 6. Repository Structure
 
 ```text
 wildfire-uav-vision/
 ├── assets/                          # Animated tactical GIF & high-res showcase figures
 ├── configs/
-│   ├── mission_config.yaml          # Single source of truth for thresholds, strides, physics & GIS
+│   ├── mission_config.yaml          # Hardware profiles (edge_nano/orin_nx/gcs) & tactical constants
 │   ├── fire_seg.yaml                # Phase 1 YOLO11s-seg dataset configuration
 │   └── fire_seg_v2.yaml             # High-res 960px segmentation training configuration
+├── deploy/
+│   └── jetson/
+│       ├── jetson_trt_runtime.py    # Zero-PyTorch TensorRT/ONNX YOLO11-seg + Spectral Terrain runner
+│       ├── build_trt_engine.sh      # SoC-aware trtexec builder (Maxwell sm_53 FP16 / Orin sm_87 INT8)
+│       ├── trt_calibrator.py        # IInt8EntropyCalibrator2 calibration generator for Jetson Orin
+│       └── README.md                # Jetson Nano (4 GB) & Orin deployment documentation
 ├── models/
 │   └── trained/
 │       └── fire_seg_v1.pt           # Custom-trained YOLO11s-seg wildfire weights (19.6 MB)
@@ -180,7 +210,8 @@ wildfire-uav-vision/
 │   └── ui/
 │       └── gcs_app.py               # Dark-mode Streamlit Ground Control Station + Esri Satellite GIS
 ├── tests/
-│   └── test_pipeline_smoke.py       # 10 unit & end-to-end smoke tests (Nadir, Dipole, HLZ, Water, E2E)
+│   ├── test_jetson_edge.py          # 5 Jetson tests (NumPy seg decode, Zero-PyTorch isolation, ONNX IoU)
+│   └── test_pipeline_smoke.py       # 10 unit & E2E smoke tests (Nadir, Dipole, HLZ, Water, Mapping)
 ├── .github/workflows/ci.yml         # Automated GitHub Actions CI across Python 3.11 & 3.12
 ├── pyproject.toml                   # Project metadata & pytest configuration
 ├── requirements.txt                 # Production runtime dependencies
@@ -189,7 +220,7 @@ wildfire-uav-vision/
 
 ---
 
-## 6. Quickstart & Usage
+## 7. Quickstart & Usage
 
 ### 1. Installation
 ```bash
@@ -222,15 +253,18 @@ python scripts/benchmark_export.py
 
 ---
 
-## 7. Automated Testing & Verification
+## 8. Automated Testing & Verification
 
-Run the full unit and end-to-end synthetic/real smoke test suite via `pytest`:
+Run the full 15-test unit, Zero-PyTorch edge isolation, and end-to-end smoke suite via `pytest`:
 
 ```bash
-pytest -v tests/test_pipeline_smoke.py
+pytest -v
 ```
 
-Covered verification assertions (`10/10 PASS`):
+Covered verification assertions (`15/15 PASS`):
+* `test_zero_pytorch_subprocess_isolation` — Subprocess verification that `deploy/jetson` + Nadir/Spread/HLZ tactical stack executes end-to-end with `torch`, `ultralytics`, `transformers`, and `sahi` explicitly blocked.
+* `test_yolo11_seg_numpy_decoder_box_cropping_and_nms` & `test_onnx_parity_with_pytorch_when_exported` — Pure NumPy prototype mask decoding, letterbox unpadding, box-crop bleed suppression, and `IoU ≥ 0.88` parity against PyTorch `fire_seg_v1.pt`.
+* `test_lightweight_spectral_terrain_water_smoke_veto_and_clearings` & `test_hardware_profile_edge_nano_skips_heavy_models` — Zero-VRAM spectral terrain/water validation and `< 350 MB` (`101.5 MB` measured) active VRAM enforcement.
 * `test_nadir_view_classifier_gates_oblique_sky_indoor_and_night` — Nadir vs. horizon-sky / indoor / shallow-gimbal classification with temporal hysteresis.
 * `test_fire_spread_risk_burned_to_unburned_dipole_and_angular_stability` — Charcoal/ash repulsion + green canopy attraction, forward risk sector placement, `≤ 2°/frame` angular rate limit, and oblique suppression.
 * `test_hlz_analyzer_excludes_forward_risk_zone_and_gates_oblique` — Safe Zone (`HLZ`) avoidance of forward risk sector and oblique deactivation.
@@ -243,7 +277,7 @@ Covered verification assertions (`10/10 PASS`):
 
 ---
 
-## 8. Roadmap
+## 9. Roadmap
 
 * **Closed-Loop MAVLink / ArduPilot SITL Telemetry:** Drop-in replacement of `SimulatedTelemetryProvider` with live `pymavlink` `GLOBAL_POSITION_INT`, `ATTITUDE`, and `MOUNT_ORIENTATION` messages.
 * **Synchronized EO + LWIR Thermal Fusion:** Combining `fire_seg_v1` optical segmentation with radiometric LWIR hotspot detection to see active ember fronts through dense smoke canopies.

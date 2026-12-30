@@ -106,6 +106,7 @@ class FireDetector:
         frame_bgr: np.ndarray,
         conf_override: float | None = None,
         detect_smoke_override: bool | None = None,
+        imgsz_override: int | None = None,
     ) -> FireDetectionResult:
         """Run fire & smoke segmentation, always building internal raw_smoke_mask for water/false-positive veto."""
         frame_h, frame_w = frame_bgr.shape[:2]
@@ -120,13 +121,14 @@ class FireDetector:
         smoke_enabled = self.detect_smoke if detect_smoke_override is None else bool(detect_smoke_override)
         smoke_min_conf = max(conf_thresh, self.smoke_conf)
         pred_conf = min(conf_thresh, self.smoke_veto_conf)
+        eff_imgsz = self.imgsz if imgsz_override is None else int(imgsz_override)
 
         with torch.inference_mode():
             results = self.model.predict(
                 source=frame_bgr,
                 conf=pred_conf,
                 iou=self.iou,
-                imgsz=self.imgsz,
+                imgsz=eff_imgsz,
                 classes=[0, 1],
                 device=self.device,
                 retina_masks=self.retina_masks,

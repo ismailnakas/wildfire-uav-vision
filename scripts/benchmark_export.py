@@ -1,4 +1,4 @@
-"""Export fire_seg_v1.pt to ONNX and benchmark PyTorch vs ONNX Runtime inference speed."""
+"""Export 640x640 (Orin/Workstation) & 416x416 (Jetson Nano 4GB) ONNX models and benchmark PyTorch vs Zero-PyTorch Edge."""
 
 from __future__ import annotations
 
@@ -18,7 +18,13 @@ _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
 
-from src.config import ensure_writable_cache_dirs, load_mission_config, resolve_project_path  # noqa: E402
+from deploy.jetson.jetson_trt_runtime import JetsonFireSegEngine  # noqa: E402
+from src.config import (  # noqa: E402
+    ensure_writable_cache_dirs,
+    get_yolo_fp16_kwargs,
+    load_mission_config,
+    resolve_project_path,
+)
 
 ensure_writable_cache_dirs()
 
@@ -45,22 +51,21 @@ def export_to_onnx(
     simplify: bool = True,
     half: bool = True,
 ) -> tuple[Path, bool]:
-    """Export YOLO11s-seg PyTorch weights to ONNX with graceful FP16/FP32 handling."""
+    """Export YOLO11s-seg PyTorch weights to ONNX at target resolution with graceful FP16/FP32 handling."""
     use_gpu = torch.cuda.is_available()
     use_half = bool(half and use_gpu)
     device: int | str = 0 if use_gpu else "cpu"
 
     model = YOLO(str(pt_path))
-    exported_path: str | None = None
-
+    fp16_kw = get_yolo_fp16_kwargs(use_half)
     try:
         exported_path = model.export(
             format="onnx",
             imgsz=imgsz,
             opset=opset,
             simplify=simplify,
-            half=use_half,
             device=device,
+            **fp16_kw,
         )
     except Exception as exc:
         if use_half:
@@ -97,6 +102,7 @@ def benchmark_pytorch(
     half_flag = bool(use_half and device.startswith("cuda"))
     model = YOLO(str(pt_path))
     model.to(device)
+    fp16_kw = get_yolo_fp16_kwargs(half_flag)
 
     with torch.inference_mode():
         for _ in range(warmup):
@@ -105,9 +111,9 @@ def benchmark_pytorch(
                 imgsz=imgsz,
                 conf=0.35,
                 retina_masks=True,
-                half=half_flag,
                 device=device,
                 verbose=False,
+                **fp16_kw,
             )
         _sync_cuda()
 
@@ -120,88 +126,66 @@ def benchmark_pytorch(
                 imgsz=imgsz,
                 conf=0.35,
                 retina_masks=True,
-                half=half_flag,
                 device=device,
                 verbose=False,
+                **fp16_kw,
             )
             _sync_cuda()
             times_ms.append((time.perf_counter() - t0) * 1000.0)
 
     mean_ms = float(np.mean(times_ms))
-    p50_ms = float(np.percentile(times_ms, 50))
-    p95_ms = float(np.percentile(times_ms, 95))
     return {
-        "backend": "PyTorch (.pt)",
+        "backend": f"PyTorch (.pt {imgsz}x{imgsz})",
         "provider": f"{device} ({'FP16' if half_flag else 'FP32'})",
         "mean_ms": round(mean_ms, 3),
-        "p50_ms": round(p50_ms, 3),
-        "p95_ms": round(p95_ms, 3),
+        "p50_ms": round(float(np.percentile(times_ms, 50)), 3),
+        "p95_ms": round(float(np.percentile(times_ms, 95)), 3),
         "fps": round(1000.0 / max(mean_ms, 1e-6), 2),
     }
 
 
-def benchmark_onnxruntime(
+def benchmark_jetson_zero_pytorch_engine(
     onnx_path: Path,
     sample_bgr: np.ndarray,
-    imgsz: int,
+    label: str,
     warmup: int,
     iters: int,
 ) -> dict[str, Any]:
-    """Benchmark ONNX Runtime (.onnx) inference latency and FPS (including preprocessing)."""
-    avail = ort.get_available_providers()
-    providers = ["CUDAExecutionProvider", "CPUExecutionProvider"] if "CUDAExecutionProvider" in avail else ["CPUExecutionProvider"]
-
-    sess_opts = ort.SessionOptions()
-    sess_opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-
-    session = ort.InferenceSession(str(onnx_path), sess_options=sess_opts, providers=providers)
-    active_provider = session.get_providers()[0]
-    inp_meta = session.get_inputs()[0]
-    input_name = inp_meta.name
-    expect_fp16 = "float16" in str(inp_meta.type).lower()
-    np_dtype = np.float16 if expect_fp16 else np.float32
-
-    def preprocess(img_bgr: np.ndarray) -> np.ndarray:
-        resized = cv2.resize(img_bgr, (imgsz, imgsz), interpolation=cv2.INTER_LINEAR)
-        rgb = cv2.cvtColor(resized, cv2.COLOR_BGR2RGB)
-        chw = np.transpose(rgb, (2, 0, 1))[None, ...]
-        return (chw.astype(np.float32) / 255.0).astype(np_dtype)
-
+    """Benchmark full Zero-PyTorch JetsonFireSegEngine (letterbox + ONNXRuntime + NumPy NMS & mask decode)."""
+    engine = JetsonFireSegEngine(model_path=onnx_path, fire_conf=0.35)
     for _ in range(warmup):
-        inp = preprocess(sample_bgr)
-        session.run(None, {input_name: inp})
+        engine.predict(sample_bgr)
     _sync_cuda()
 
     times_ms: list[float] = []
     for _ in range(iters):
         _sync_cuda()
         t0 = time.perf_counter()
-        inp = preprocess(sample_bgr)
-        session.run(None, {input_name: inp})
+        engine.predict(sample_bgr)
         _sync_cuda()
         times_ms.append((time.perf_counter() - t0) * 1000.0)
 
     mean_ms = float(np.mean(times_ms))
-    p50_ms = float(np.percentile(times_ms, 50))
-    p95_ms = float(np.percentile(times_ms, 95))
-    precision = "FP16" if expect_fp16 else "FP32"
     return {
-        "backend": "ONNX Runtime (.onnx)",
-        "provider": f"{active_provider} ({precision})",
+        "backend": label,
+        "provider": engine.provider_name,
         "mean_ms": round(mean_ms, 3),
-        "p50_ms": round(p50_ms, 3),
-        "p95_ms": round(p95_ms, 3),
+        "p50_ms": round(float(np.percentile(times_ms, 50)), 3),
+        "p95_ms": round(float(np.percentile(times_ms, 95)), 3),
         "fps": round(1000.0 / max(mean_ms, 1e-6), 2),
     }
 
 
 def load_sample_frame(imgsz: int) -> np.ndarray:
-    """Grab a real frame from test_videos/ if available, else generate a deterministic synthetic frame."""
+    """Grab an active fire frame from test_videos/ if available, else generate a deterministic synthetic frame."""
     vid_dir = resolve_project_path("test_videos")
     if vid_dir.exists():
         for p in sorted(vid_dir.iterdir()):
             if p.suffix.lower() in {".mp4", ".avi", ".mov", ".mkv"}:
                 cap = cv2.VideoCapture(str(p))
+                total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+                if total > 190:
+                    cap.set(cv2.CAP_PROP_POS_FRAMES, 195)
                 ret, frame = cap.read()
                 cap.release()
                 if ret and frame is not None:
@@ -211,19 +195,22 @@ def load_sample_frame(imgsz: int) -> np.ndarray:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="ONNX Export & PyTorch vs ONNX Runtime Benchmark")
+    parser = argparse.ArgumentParser(description="ONNX Export (640 + 416 Jetson Nano) & Edge Benchmark")
     parser.add_argument("--config", type=str, default=None, help="Path to mission_config.yaml")
     parser.add_argument("--iters", type=int, default=None, help="Post-warmup benchmark iterations")
     parser.add_argument("--warmup", type=int, default=None, help="Warmup iterations")
+    parser.add_argument("--export-nano", action="store_true", default=True, help="Also export 416x416 Jetson Nano ONNX")
     args = parser.parse_args()
 
     cfg = load_mission_config(args.config)
     bcfg = cfg.get("benchmark", {})
     pt_path = resolve_project_path(cfg["models"]["fire_seg"]["weights"])
-    onnx_path = resolve_project_path(bcfg.get("onnx_path", "models/trained/fire_seg_v1.onnx"))
+    onnx_640_path = resolve_project_path(bcfg.get("onnx_path", "models/trained/fire_seg_v1.onnx"))
+    onnx_416_path = resolve_project_path(bcfg.get("nano_onnx_path", "models/trained/fire_seg_v1_nano416.onnx"))
     results_path = resolve_project_path(bcfg.get("results_path", "runs/benchmarks/benchmark_results.json"))
 
     imgsz = int(bcfg.get("imgsz", 640))
+    nano_imgsz = int(bcfg.get("nano_imgsz", 416))
     opset = int(bcfg.get("opset", 17))
     simplify = bool(bcfg.get("simplify", True))
     half = bool(bcfg.get("half", True))
@@ -233,58 +220,52 @@ def main() -> None:
     if not pt_path.exists():
         raise FileNotFoundError(f"Trained PyTorch weights not found: {pt_path}")
 
-    print(f"[1/3] ONNX Export baslatiliyor: {pt_path} -> {onnx_path} (opset={opset}, simplify={simplify}, half={half})")
-    exported_onnx, exported_half = export_to_onnx(
-        pt_path=pt_path,
-        onnx_dst=onnx_path,
-        imgsz=imgsz,
-        opset=opset,
-        simplify=simplify,
-        half=half,
-    )
-    print(f"      ONNX hazir: {exported_onnx} ({exported_onnx.stat().st_size / (1024 * 1024):.2f} MB)")
+    # Export 416x416 first (moves default fire_seg_v1.onnx -> fire_seg_v1_nano416.onnx), then 640x640
+    print(f"[1/4] Jetson Nano Edge ONNX Export ({nano_imgsz}x{nano_imgsz}): {pt_path.name} -> {onnx_416_path.name}")
+    exported_416, _ = export_to_onnx(pt_path, onnx_416_path, imgsz=nano_imgsz, opset=opset, simplify=simplify, half=half)
+
+    print(f"[2/4] Standard ONNX Export ({imgsz}x{imgsz}): {pt_path.name} -> {onnx_640_path.name}")
+    exported_640, exported_half = export_to_onnx(pt_path, onnx_640_path, imgsz=imgsz, opset=opset, simplify=simplify, half=half)
 
     sample_frame = load_sample_frame(imgsz)
 
-    print(f"[2/3] PyTorch (.pt) benchmark calisiyor ({warmup} warmup + {iters} kare)...")
-    pt_metrics = benchmark_pytorch(pt_path, sample_frame, imgsz=imgsz, warmup=warmup, iters=iters, use_half=half)
+    print(f"[3/4] Running PyTorch vs Zero-PyTorch Edge Benchmarks ({warmup} warmup + {iters} frames)...")
+    pt_640 = benchmark_pytorch(pt_path, sample_frame, imgsz=imgsz, warmup=warmup, iters=iters, use_half=half)
+    ort_640 = benchmark_jetson_zero_pytorch_engine(
+        exported_640, sample_frame, label=f"Zero-PyTorch Edge ({imgsz}x{imgsz})", warmup=warmup, iters=iters
+    )
+    ort_416 = benchmark_jetson_zero_pytorch_engine(
+        exported_416, sample_frame, label=f"Jetson Nano Profile ({nano_imgsz}x{nano_imgsz})", warmup=warmup, iters=iters
+    )
 
-    print(f"[3/3] ONNX Runtime (.onnx) benchmark calisiyor ({warmup} warmup + {iters} kare)...")
-    ort_metrics = benchmark_onnxruntime(exported_onnx, sample_frame, imgsz=imgsz, warmup=warmup, iters=iters)
-
-    speedup = round(pt_metrics["mean_ms"] / max(ort_metrics["mean_ms"], 1e-6), 2)
     gpu_name = torch.cuda.get_device_name(0) if torch.cuda.is_available() else "CPU"
-
     payload = {
         "hardware": gpu_name,
-        "imgsz": imgsz,
         "opset": opset,
         "simplify": simplify,
         "onnx_half": exported_half,
         "warmup_iters": warmup,
         "benchmark_iters": iters,
         "pt_model_size_mb": round(pt_path.stat().st_size / (1024 * 1024), 2),
-        "onnx_model_size_mb": round(exported_onnx.stat().st_size / (1024 * 1024), 2),
-        "pytorch": pt_metrics,
-        "onnxruntime": ort_metrics,
-        "speedup_x": speedup,
+        "onnx_640_size_mb": round(exported_640.stat().st_size / (1024 * 1024), 2),
+        "onnx_416_size_mb": round(exported_416.stat().st_size / (1024 * 1024), 2),
+        "pytorch_640": pt_640,
+        "zero_pytorch_edge_640": ort_640,
+        "jetson_nano_edge_416": ort_416,
     }
 
     results_path.parent.mkdir(parents=True, exist_ok=True)
     with open(results_path, "w", encoding="utf-8") as fh:
         json.dump(payload, fh, ensure_ascii=False, indent=2)
 
-    print("\n" + "=" * 86)
-    print(f"  BENCHMARK SONUCLARI | Donanim: {gpu_name} | imgsz={imgsz} | {iters} kare")
-    print("=" * 86)
-    print(f"  {'Backend':<24} {'Saglayici':<30} {'Ort. (ms)':>10} {'P95 (ms)':>10} {'FPS':>8}")
-    print("-" * 86)
-    for m in (pt_metrics, ort_metrics):
-        print(f"  {m['backend']:<24} {m['provider']:<30} {m['mean_ms']:>10.2f} {m['p95_ms']:>10.2f} {m['fps']:>8.1f}")
-    print("-" * 86)
-    print(f"  Hizlanma Orani (ONNX / PyTorch): {speedup:.2f}x")
-    print(f"  JSON Raporu: {results_path}")
-    print("=" * 86)
+    print("\n" + "=" * 92)
+    print(f"  BENCHMARK SONUCLARI | Donanim: {gpu_name} | {iters} kare (Mask Decode Dahil)")
+    print("=" * 92)
+    print(f"  {'Backend / Profil':<32} {'Saglayici':<30} {'Ort. (ms)':>9} {'P95 (ms)':>9} {'FPS':>8}")
+    print("-" * 92)
+    for m in (pt_640, ort_640, ort_416):
+        print(f"  {m['backend']:<32} {m['provider']:<30} {m['mean_ms']:>9.2f} {m['p95_ms']:>9.2f} {m['fps']:>8.1f}")
+    print("=" * 92)
 
 
 if __name__ == "__main__":
